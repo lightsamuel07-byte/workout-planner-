@@ -777,9 +777,9 @@ Signal classification:
   STRUGGLED: "felt heavy", "quite heavy", "struggled", "tough", "challenging", "failed", RPE ≥ 9.0
     → DO NOT increase load or reps. Hold same prescription. If failed, consider slight reduction.
   EXCEEDED: "easy", "too light", "could do more", "had reps left", "fly", RPE ≤ 7.0
-    → Increase EITHER reps by 1-2 OR load by one step. NEVER both in the same week.
+    → Review the actual log and whole week before deciding whether to add reps OR load, hold, reduce or rebaseline. Protect adjacent priorities where supported by evidence; do not assume missing recovery data proves recovery.
   NEUTRAL (no qualifier, or RPE 7.5-8.5): hit the target cleanly
-    → DBs: increase load by next even increment (e.g., 10→12 kg). Cables: add one plate. Keep reps same.
+    → Consider progression or holding based on completed work, goals, fatigue and practical equipment increments; do not automatically increase load.
 
 Conflict rule: When log text and RPE conflict, text wins. Use RPE only to size the adjustment.
   Example: "felt heavy (RPE 7.5)" → text=struggled wins → hold load, don't progress.
@@ -917,3 +917,4 @@ LOAD ROUNDING RULES:
             print(f"✓ Explanation saved to: {expl_path}")
 
         return filepath, expl_path
+
