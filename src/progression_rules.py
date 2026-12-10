@@ -9,11 +9,12 @@ from src.exercise_normalizer import get_normalizer
 
 
 RPE_VALUE_RE = re.compile(r"\brpe\s*[:=]?\s*(\d+(?:\.\d+)?)\b", re.IGNORECASE)
+RIR_VALUE_RE = re.compile(r"(?:\brir\s*[:=]?\s*(\d+(?:\.\d+)?)\b|\b(\d+(?:\.\d+)?)\s*(?:rir|reps?\s+in\s+reserve)\b)", re.IGNORECASE)
 
 HOLD_LOCK_PATTERNS = [
     re.compile(pattern, re.IGNORECASE)
     for pattern in [
-        r"\bkeep\b",
+        r"\bkeep\s+(?:this\s+)?(?:weight|load|reps|prescription)\b",
         r"\bstay here\b",
         r"\bhold\b",
         r"\bsame weight\b",
@@ -32,6 +33,10 @@ STRUGGLE_PATTERNS = [
         r"\bstruggl",
         r"\bchalleng",
         r"\bfailed\b",
+        r"\bpain\b",
+        r"\bpainful\b",
+        r"\binjur(?:y|ed)\b",
+        r"\bdiscomfort\b",
         r"\bform (?:broke|breakdown|wasn't perfect)\b",
     ]
 ]
@@ -72,6 +77,15 @@ def _parse_rpe(text):
     if 1.0 <= value <= 10.0:
         return value
     return None
+
+
+def _parse_rir(text):
+    """Return a single reported RIR, without inventing per-set values."""
+    matches = list(RIR_VALUE_RE.finditer(text or ""))
+    if len(matches) != 1:
+        return None
+    value = float(matches[0].group(1) or matches[0].group(2))
+    return value if 0 <= value <= 10 else None
 
 
 def _matches_any(patterns, text):
@@ -124,7 +138,7 @@ def build_progression_directives(prior_supplemental):
     if not prior_supplemental:
         return directives
 
-    for day_name in ["Tuesday", "Thursday", "Saturday"]:
+    for day_name in ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]:
         for exercise in prior_supplemental.get(day_name, []):
             exercise_name = _safe_str(exercise.get("exercise"))
             if not exercise_name:
@@ -135,7 +149,13 @@ def build_progression_directives(prior_supplemental):
                 continue
 
             parsed_rpe = _parse_rpe(log_text)
+            parsed_rir = _parse_rir(log_text)
             signal, reason = _classify_signal(log_text, parsed_rpe)
+            # High RIR calls for a contextual review, never an automatic increase.
+            if signal != "hold_lock" and parsed_rir is not None and parsed_rir >= 5:
+                signal, reason = "review", "high_rir"
+            if signal != "hold_lock" and parsed_rir is not None and parsed_rir <= 1:
+                signal, reason = "review", "low_rir"
             target_reps = _parse_int(exercise.get("reps"))
             target_load = _parse_float(exercise.get("load"))
             hold_lock = signal == "hold_lock"
@@ -151,6 +171,7 @@ def build_progression_directives(prior_supplemental):
                     "target_reps": target_reps,
                     "target_load": target_load,
                     "parsed_rpe": parsed_rpe,
+                    "parsed_rir": parsed_rir,
                     "source_log": log_text,
                 }
             )
@@ -166,6 +187,7 @@ def format_directives_for_prompt(directives, max_lines=18):
     lines = ["PROGRESSION DIRECTIVES (DETERMINISTIC FROM PRIOR LOGS):"]
     hold_lines = []
     progress_lines = []
+    review_lines = []
 
     for directive in directives:
         name = directive["exercise_name"]
@@ -182,8 +204,14 @@ def format_directives_for_prompt(directives, max_lines=18):
             progress_lines.append(
                 f"- PROGRESS {day} | {name} -> progression allowed (single-variable change) | log: {log_preview}"
             )
+        elif directive["signal"] == "review":
+            review_lines.append(
+                f"- REVIEW {day} | {name} | {directive['reason']} | actual log: {log_preview}"
+            )
 
-    selected = hold_lines + progress_lines
+    if review_lines:
+        lines.append("For each REVIEW, compare actual completed sets/reps/load and estimated RIR with the exercise's role, weekly muscle work, adjacent sessions, recovery and goals. Consider adding reps OR an available load increment, holding, reducing, or rebaselining. Low RIR, pain, form breakdown, or missed reps require caution, not automatic increases. Never assume missing later-session results mean recovery; equipment changes make loads non-comparable. Preserve intentional easy work when a concrete reason supports it. Check pain, form, missed reps, time and prior performance. Explain the choice and its uncertainty; do not infer per-set RIR from a single final-set estimate. Do not automatically increase high-RIR work.")
+    selected = hold_lines + review_lines + progress_lines
     lines.extend(selected[:max_lines])
     return "\n".join(lines)
 
@@ -294,3 +322,4 @@ def apply_locked_directives_to_plan(plan_text, directives):
         current_directive = None
 
     return "\n".join(lines), applied
+
